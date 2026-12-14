@@ -47,6 +47,7 @@ findings.
 from __future__ import annotations
 
 import datetime
+import re
 from decimal import Decimal
 from xml.etree import ElementTree as ET
 
@@ -94,6 +95,35 @@ def refusal(text):
 _refusal = refusal
 
 
+# All that XML allows before a document type declaration: white space, comments
+# and processing instructions, the XML declaration among them.
+_BEFORE_A_DTD = re.compile(r"\s+|<!--.*?-->|<\?.*?\?>", re.DOTALL)
+
+
+def carries_dtd(data):
+    """Whether an XML file has a document type declaration.
+
+    Asked before the file is parsed, so that nothing it declares is expanded.
+    UTF-16 does not spell ``<!DOCTYPE`` with the bytes every other encoding
+    the parser knows does, so it is told apart first, as the parser does: by
+    its mark, or by the zero beside the first character.
+    """
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        text = data.decode("utf-16", "replace")
+    elif data[:1] == b"\0":
+        text = data.decode("utf-16-be", "replace")
+    elif data[1:2] == b"\0":
+        text = data.decode("utf-16-le", "replace")
+    else:
+        text = data[3 if data[:3] == b"\xef\xbb\xbf" else 0:].decode("latin-1")
+    at = 0
+    while True:
+        skipped = _BEFORE_A_DTD.match(text, at)
+        if skipped is None:
+            return text.startswith("<!DOCTYPE", at)
+        at = skipped.end()
+
+
 def _inspect(data, content_type, today):
     if isinstance(data, str):
         data = data.encode("utf-8")
@@ -116,7 +146,7 @@ def _inspect(data, content_type, today):
         return payment_file, findings
     if data.lstrip().startswith(b"-----BEGIN PGP"):
         return None, [_refusal("the file is PGP-armoured; the mock accepts plain XML only")]
-    if b"<!DOCTYPE" in data or b"<!ENTITY" in data:
+    if carries_dtd(data):
         return None, [_refusal("the file carries a DTD; ISO 20022 files do not, and "
                                "the mock does not expand one")]
     try:

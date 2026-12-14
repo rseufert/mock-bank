@@ -2,8 +2,11 @@
 import os
 import random
 import re
+from unittest import mock
 
 from support import MockServerCase
+
+from mockbank import validate
 
 SAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "samples")
 BODY = "/Document/CstmrCdtTrfInitn"
@@ -168,6 +171,40 @@ class BrokenFiles(ValidateCase):
         _, findings = self.findings(text)
         self.assertEqual([(f["path"], f["code"]) for f in findings], [("/", "FF01")])
         self.assertIn("DTD", findings[0]["text"])
+
+    def test_a_dtd_is_refused_in_any_encoding(self):
+        """UTF-16 does not spell ``<!DOCTYPE`` with the bytes UTF-8 does (#238)."""
+        text = sample("pain001_four_payments.xml").replace(
+            "<Document", '<!DOCTYPE Document [<!ENTITY a "aaaaaaaaaa">]>\n<Document', 1)
+        self.assertIn('encoding="UTF-8"', text)
+        for encoding in ("UTF-16", "ISO-8859-1"):
+            with self.subTest(encoding):
+                body = text.replace('"UTF-8"', '"%s"' % encoding).encode(encoding)
+                _, findings = self.findings(body)
+                self.assertEqual([(f["path"], f["code"]) for f in findings], [("/", "FF01")])
+                self.assertIn("DTD", findings[0]["text"])
+
+    def test_a_utf_16_file_without_a_dtd_is_read(self):
+        text = sample("pain001_four_payments.xml").replace('"UTF-8"', '"UTF-16"')
+        _, findings = self.findings(text.encode("UTF-16"))
+        self.assertEqual([f for f in findings if f["level"] == "error"], [])
+
+    def test_the_word_doctype_in_a_comment_is_not_a_dtd(self):
+        text = sample("pain001_four_payments.xml").replace(
+            "<Document", "<!-- no <!DOCTYPE here -->\n<Document", 1)
+        _, findings = self.findings(text)
+        self.assertEqual([f for f in findings if f["level"] == "error"], [])
+
+    def test_a_file_with_a_dtd_is_never_read(self):
+        """So nothing in it is expanded, whatever this Python's expat allows."""
+        levels = "".join('<!ENTITY e%d "&e%d;&e%d;">' % (n, n - 1, n - 1) for n in range(1, 21))
+        nested = '<!DOCTYPE d [<!ENTITY e0 "x">%s]><d>&e20;</d>' % levels
+        for encoding in ("UTF-8", "UTF-16"):
+            with self.subTest(encoding), \
+                    mock.patch.object(validate.ET, "fromstring") as reader:
+                _, findings = validate.inspect(nested.encode(encoding))
+                self.assertIn("DTD", findings[0].text)
+                reader.assert_not_called()
 
     def test_a_missing_required_element_is_named(self):
         text = sample("pain001_four_payments.xml").replace("<EndToEndId>INV-2026-0102</EndToEndId>", "")
