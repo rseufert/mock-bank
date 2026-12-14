@@ -6,7 +6,7 @@ from unittest import mock
 
 from support import MockServerCase
 
-from mockbank import validate
+from mockbank import messages, validate
 
 SAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "samples")
 BODY = "/Document/CstmrCdtTrfInitn"
@@ -205,6 +205,21 @@ class BrokenFiles(ValidateCase):
                 _, findings = validate.inspect(nested.encode(encoding))
                 self.assertIn("DTD", findings[0].text)
                 reader.assert_not_called()
+
+    def test_read_pain001_refuses_a_dtd_too(self):
+        """It parses for itself, for a caller that has not asked ``validate``."""
+        text = sample("pain001_four_payments.xml")
+        with_dtd = text.replace(
+            "<Document", '<!DOCTYPE Document [<!ENTITY a "aaaaaaaaaa">]>\n<Document', 1)
+        for data in (with_dtd, with_dtd.encode("UTF-8"),
+                     with_dtd.replace('"UTF-8"', '"UTF-16"').encode("UTF-16")):
+            with self.subTest(type(data).__name__), \
+                    mock.patch.object(messages.ET, "fromstring") as reader:
+                with self.assertRaisesRegex(ValueError, "DTD"):
+                    messages.read_pain001(data)
+                reader.assert_not_called()
+        for data in (text, text.encode("UTF-8")):
+            self.assertEqual(sum(len(b.payments) for b in messages.read_pain001(data).batches), 4)
 
     def test_a_missing_required_element_is_named(self):
         text = sample("pain001_four_payments.xml").replace("<EndToEndId>INV-2026-0102</EndToEndId>", "")
