@@ -199,7 +199,7 @@ class AcrossARestart(FileDatabaseCase):
         """The cut-off it was past is still past, though no day has closed."""
         # as if it had been left running: an advance only goes by days
         self.httpd.state.clock.offset += datetime.timedelta(hours=9)
-        self.get("/messages")
+        self.assertEqual(self.get("/_mock/mailbox").status, 200)
         self.restart()
         self.assertIn("T18:00", self.get("/_mock/state").json()["clock"]["now"])
 
