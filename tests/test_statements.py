@@ -181,8 +181,60 @@ class AcrossARestart(FileDatabaseCase):
 
     def test_a_restart_neither_renumbers_nor_reissues(self):
         self.post("/_mock/advance?to=" + FRIDAY.isoformat())
-        self.restart()                       # bank time is back at Thursday 09:00
+        self.restart()
         self.post("/_mock/advance?to=" + MONDAY.isoformat())
         listed = self.get("/_mock/accounts/ACME/statements").json()
         self.assertEqual([(s["number"], s["day"]) for s in listed],
                          [(1, TODAY.isoformat()), (2, FRIDAY.isoformat())])
+
+    def test_bank_time_goes_on_where_the_file_left_it(self):
+        self.post("/_mock/advance?to=" + FRIDAY.isoformat())
+        before = self.get("/_mock/state").json()["clock"]["now"]
+        self.restart()
+        after = self.get("/_mock/state").json()["clock"]
+        self.assertEqual(after["date"], FRIDAY.isoformat())
+        self.assertGreaterEqual(after["now"], before)
+
+    def test_an_hour_the_bank_has_passed_stays_passed_too(self):
+        """The cut-off it was past is still past, though no day has closed."""
+        # as if it had been left running: an advance only goes by days
+        self.httpd.state.clock.offset += datetime.timedelta(hours=9)
+        self.get("/messages")
+        self.restart()
+        self.assertIn("T18:00", self.get("/_mock/state").json()["clock"]["now"])
+
+    def test_a_payment_made_after_a_restart_is_on_a_statement(self):
+        """Each statement opens where the one before it closed (#232)."""
+        self.post("/payments", pain001("BEFORE", ACME, [("G1", 10000, UMBRELLA)]))
+        self.post("/_mock/advance?to=" + FRIDAY.isoformat())
+        self.restart()
+        self.post("/payments", pain001("AFTER", ACME, [("G2", 25000, UMBRELLA)]))
+        self.post("/_mock/advance?to=" + MONDAY.isoformat())
+        listed = sorted(self.get("/_mock/accounts/ACME/statements").json(),
+                        key=lambda s: s["day"])
+        self.assertEqual([s["entries"] for s in listed], [1, 1])
+        self.assertEqual(listed[1]["opening"], listed[0]["closing"])
+        self.assertEqual(listed[1]["opening"] - listed[1]["closing"], 25000)
+
+    def test_a_file_from_before_the_moment_was_kept_goes_by_its_statements(self):
+        self.post("/_mock/advance?to=" + FRIDAY.isoformat())
+        with self.httpd.state.lock:
+            self.httpd.state.conn.execute("DELETE FROM counter WHERE name = 'bank-time'")
+            self.httpd.state.conn.commit()
+        self.restart()
+        self.assertEqual(self.get("/_mock/state").json()["clock"]["date"], FRIDAY.isoformat())
+
+    def test_a_reset_goes_back_to_the_start_and_stays_there(self):
+        self.post("/_mock/advance?to=" + FRIDAY.isoformat())
+        self.restart()
+        self.post("/_mock/reset")
+        for _ in range(2):
+            self.assertEqual(self.get("/_mock/state").json()["clock"]["date"],
+                             TODAY.isoformat())
+            self.restart()
+
+    def test_a_later_clock_is_taken_as_it_is(self):
+        self.config_kwargs = {"clock": MONDAY.isoformat() + "T09:00"}
+        self.restart()
+        self.assertIsNone(self.httpd.state.resumed)
+        self.assertEqual(self.get("/_mock/state").json()["clock"]["date"], MONDAY.isoformat())
