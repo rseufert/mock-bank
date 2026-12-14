@@ -51,8 +51,8 @@ jobs:
           # with no dependencies, nothing but this project's own code can
           # raise one, so the next removal is met while it is still a warning.
           - {os: ubuntu-latest, python: "3.14", warnings: error::DeprecationWarning}
-          - {os: macos-latest, python: "3.12"}
           - {os: windows-latest, python: "3.12"}
+          # macOS is in macos.yml, every night
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
