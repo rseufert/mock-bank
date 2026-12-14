@@ -282,9 +282,41 @@ class CollectionFile:
                                                        len(self.batches))
 
 
+# All that XML allows before a document type declaration: white space, comments
+# and processing instructions, the XML declaration among them.
+_BEFORE_A_DTD = re.compile(r"\s+|<!--.*?-->|<\?.*?\?>", re.DOTALL)
+
+
+def carries_dtd(data):
+    """Whether an XML file has a document type declaration.
+
+    Asked before the file is parsed, so that nothing it declares is expanded.
+    UTF-16 does not spell ``<!DOCTYPE`` with the bytes every other encoding
+    the parser knows does, so it is told apart first, as the parser does: by
+    its mark, or by the zero beside the first character.
+    """
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        text = data.decode("utf-16", "replace")
+    elif data[:1] == b"\0":
+        text = data.decode("utf-16-be", "replace")
+    elif data[1:2] == b"\0":
+        text = data.decode("utf-16-le", "replace")
+    else:
+        text = data[3 if data[:3] == b"\xef\xbb\xbf" else 0:].decode("latin-1")
+    at = 0
+    while True:
+        skipped = _BEFORE_A_DTD.match(text, at)
+        if skipped is None:
+            return text.startswith("<!DOCTYPE", at)
+        at = skipped.end()
+
+
 def read_pain001(data: bytes) -> PaymentFile:
     """The file as a PaymentFile. Raises ValueError for something that is
-    not a pain.001 the mock reads; ``validate`` says why in a finding."""
+    not a pain.001 the mock reads, and for a file with a DTD, which is not
+    expanded; ``validate`` says why in a finding."""
+    if carries_dtd(data.encode("utf-8") if isinstance(data, str) else data):
+        raise ValueError("the file carries a DTD, which the mock does not expand")
     try:
         root = ET.fromstring(data)
     except ET.ParseError as exc:
