@@ -1104,7 +1104,7 @@ mocks:
 
 | Was | Is now | What it does |
 | --- | --- | --- |
-| `examples/pay_invoices.py` | [`mockacme/pay_invoices.py`](https://github.com/rseufert/mock-acme/blob/main/mockacme/pay_invoices.py) | Collects [mock-edi](https://github.com/rseufert/mock-edi)'s EDIFACT invoices, pays each on its due date in one `pain.001`, and follows it to the statement |
+| `examples/pay_invoices.py` | [`mockacme/pay_invoices.py`](https://github.com/rseufert/mock-acme/blob/main/mockacme/pay_invoices.py) | Collects [mock-edi](https://github.com/rseufert/mock-edi)'s EDIFACT invoices, pays each on its due date in a `pain.001`, and follows it to the statement |
 | `examples/payment_run.py` | [`mockacme/payment_run.py`](https://github.com/rseufert/mock-acme/blob/main/mockacme/payment_run.py) | Selects [mock-sap](https://github.com/rseufert/mock-sap)'s open items, pays them as a `pain.001` or a NACHA file, and posts the bank's statement back to SAP as a `FINSTA01` |
 | `examples/procure_to_pay.py` | [`mockacme/procure_to_pay.py`](https://github.com/rseufert/mock-acme/blob/main/mockacme/procure_to_pay.py) | One purchase across all three mocks, from the order to the cleared payment |
 
