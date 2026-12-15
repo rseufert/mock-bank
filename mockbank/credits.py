@@ -34,8 +34,7 @@ FIELDS = ("account", "amount", "currency", "value_date", "debtor", "reference",
           "note", "end_to_end_id", "wrap")
 
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-# What XML 1.0 cannot carry, and line breaks, which no field here should hold.
-UNWRITABLE = re.compile("[\x00-\x1f\x7f\ud800-\udfff\ufffe\uffff\u2028\u2029]")
+UNWRITABLE = accounts.UNWRITABLE
 
 
 class Refused(ValueError):

@@ -299,6 +299,20 @@ class Advancing(unittest.TestCase):
         bank.advance(days=clock_module.MAX_ADVANCE_DAYS)
         self.assertGreater(bank.today().year, 2035)
 
+    def test_to_is_held_to_the_same_distance_as_days(self):
+        """A date near the end of the calendar broke the clock for good (#231)."""
+        bank = clock(start="2026-09-24T09:00")
+        for far in (datetime.date(9999, 12, 31),
+                    THURSDAY + datetime.timedelta(days=clock_module.MAX_ADVANCE_DAYS + 1)):
+            with self.assertRaises(Invalid) as caught:
+                bank.advance(to=far)
+            self.assertIn("more than %d days" % clock_module.MAX_ADVANCE_DAYS,
+                          str(caught.exception))
+            self.assertEqual(bank.today(), THURSDAY)
+        bank.advance(to=THURSDAY + datetime.timedelta(days=clock_module.MAX_ADVANCE_DAYS))
+        self.assertEqual(bank.today(), THURSDAY + datetime.timedelta(
+            days=clock_module.MAX_ADVANCE_DAYS))
+
     def test_to_a_date_the_clock_has_already_reached_does_nothing(self):
         # Not backwards: a test that advances to the settlement date should not
         # be refused because the settlement date is today.
@@ -360,6 +374,12 @@ class OverHttp(MockServerCase):
         self.assertIs(reported["isBusinessDay"], True)
         self.assertIs(reported["pastCutoff"], False)
         self.assertEqual(reported["nextBusinessDay"], FRIDAY.isoformat())
+
+    def test_a_far_date_is_a_400_and_the_clock_still_answers(self):
+        """It was a 500, and so was every read of the state after it (#231)."""
+        answer = self.post("/_mock/advance?to=9999-12-31")
+        self.assertEqual(answer.status, 400, answer.body)
+        self.assertEqual(self.get("/_mock/state").status, 200)
 
     def test_advance_days_lands_on_sunday_and_says_it_counted_calendar_days(self):
         # The issue's own pair: three days from a Thursday is Sunday by the
