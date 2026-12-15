@@ -31,8 +31,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A pull request that changes only Markdown skips the jobs below that say
+  # `if:`, and runs the tests on one Python (`test-docs`), because some tests
+  # read the documents. Everything else runs everything, and so does every
+  # push to main. The checkout is the merge of the pull request into its base,
+  # so the difference from its first parent is what the pull request changes.
+  scope:
+    name: what the change touches
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.files.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: files
+        name: Is it only documentation?
+        run: |
+          set -eu
+          DOCS_ONLY=false
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            CHANGED="$(git diff --name-only --no-renames HEAD^1 HEAD)"
+            echo "$CHANGED"
+            if [ -n "$CHANGED" ] && ! echo "$CHANGED" | grep -qv '\.md$'; then
+              DOCS_ONLY=true
+            fi
+          fi
+          echo "docs_only=$DOCS_ONLY" | tee -a "$GITHUB_OUTPUT"
+
   test:
     name: tests (py${{ matrix.python }} on ${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -67,6 +98,24 @@ jobs:
         run: python -X faulthandler -m unittest discover -s tests -v
         env:
           PYTHONWARNINGS: ${{ matrix.warnings }}
+          MOCKBANK_TEST_WATCHDOG: "600"
+
+  test-docs:
+    name: tests, for a change to documents only
+    needs: scope
+    if: needs.scope.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Byte-compile every module
+        run: python -m compileall -q mockbank tests examples tools
+      - name: Run the test suite
+        run: python -X faulthandler -m unittest discover -s tests -v
+        env:
           MOCKBANK_TEST_WATCHDOG: "600"
 
   docs:
@@ -107,6 +156,8 @@ jobs:
 
   smoke:
     name: documented examples still work
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -264,6 +315,8 @@ jobs:
 
   docker:
     name: container image
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -307,11 +360,11 @@ jobs:
   # `if: always()` is the point. Without it this job is *skipped* when a job it
   # needs fails, and a required check that was skipped counts as passed. So it
   # always runs, and fails unless every job it needs succeeded - a cancelled or
-  # skipped one is a failure too, since no job here skips on purpose.
+  # skipped one is a failure too, but for the jobs `scope` leaves out.
   all:
     name: CI passed
     if: always()
-    needs: [test, docs, smoke, package, docker]
+    needs: [scope, test, test-docs, docs, smoke, package, docker]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -324,10 +377,15 @@ jobs:
           python3 - <<'PY'
           import json, os, sys
           needs = json.loads(os.environ["RESULTS"])
+          # What the change leaves out is skipped, exactly that, and everything
+          # else succeeded. Anything skipped for another reason is a failure.
+          docs_only = needs["scope"]["outputs"].get("docs_only") == "true"
+          left_out = {"test", "smoke", "docker"} if docs_only else {"test-docs"}
           bad = {name: job["result"] for name, job in needs.items()
-                 if job["result"] != "success"}
+                 if job["result"] != ("skipped" if name in left_out else "success")}
           if bad:
               sys.exit("not passed: %s" % ", ".join(
                   "%s %s" % pair for pair in sorted(bad.items())))
-          print("all %d jobs succeeded" % len(needs))
+          print("documentation only" if docs_only else "everything",
+                "ran, and all of it succeeded")
           PY
