@@ -242,6 +242,16 @@ class DecidingIt(CollectingCase):
         self.assertIn("ENTRY NOTPROVIDED C1 10.00 ACCEPTED 2026-10-02", ack["body"])
         self.assertEqual(self.get("/_mock/mailbox?type=pain.002").json(), [])
 
+    def test_a_collection_id_a_return_would_not_carry_back_is_refused(self):
+        # #248, at the collection door: the same check as for a payment.
+        self.nacha_acme()
+        answer = self.post("/payments", body=pain008(
+            [("Müller-1", 1000), ("Muller-2", 1000)], when="2026-10-02",
+            ccy="USD", account_ccy="USD"))
+        [ack] = self.get("/_mock/mailbox?type=" + ACK).json()
+        self.assertIn("would come back in a NACHA return as 'Muller-1'", ack["body"], answer.body)
+        self.assertIn("Muller-2 10.00 ACCEPTED", ack["body"])
+
 
 class BookingIt(CollectingCase):
 
