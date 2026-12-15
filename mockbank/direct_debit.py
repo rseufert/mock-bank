@@ -133,6 +133,8 @@ def _reason(conn, creditor, batch, collection, errors, available, room):
                 or accounts.unmatchable(collection.end_to_end_id, None, "collection"))
         if text:
             return schema.STRUCTURAL, text
+    if collection.amount == 0 and not hasattr(collection, "transaction_code"):
+        return "AM01", accounts.ZERO_AMOUNT % "collection"
     if collection.currency != creditor["currency"]:
         return "AM03", ("the amount is in %s but the creditor account %s is held in %s"
                         % (collection.currency, creditor["iban"], creditor["currency"]))

@@ -78,6 +78,14 @@ class AFileOfCollectionsIsDecided(CollectingCase):
         self.assertEqual(self.get("/_mock/state").json()["collections"],
                          {"accepted": 2, "rejected": 0, "returned": 0, "booked": 0})
 
+    def test_a_collection_of_zero_is_rejected_am01(self):
+        """#234: it was accepted and booked, so a client's mistake passed."""
+        answer = self.collect([("C0", 0), ("C2", 2500)])
+        self.assertEqual(answer.status, 202, answer.body)
+        zero, other = answer.json()["collections"]
+        self.assertEqual((zero["outcome"], zero["reason"]), ("rejected", "AM01"), zero)
+        self.assertEqual(other["outcome"], "accepted", other)
+
     def test_the_pain002_reports_the_file_as_the_creditors_bank(self):
         self.collect([("C1", 1000), ("C2", 2500)], debtors={"C2": INITECH})
         [report] = self.status_reports()
