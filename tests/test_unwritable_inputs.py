@@ -336,6 +336,21 @@ class WhatANachaReturnCopiesBack(DoorCase):
         self.assertEqual(accounts.NACHA_ID_WIDTH, 15)
 
 
+class AZeroAmount(DoorCase):
+    """#234: a pain.001 of 0.00 was ACCP, booked and reported."""
+
+    def test_it_is_rejected_am01_and_nothing_is_booked(self):
+        answer = self.post("/payments", body=pain001("Z1", [("Z-1", 0, GLOBEX), ("Z-2", 1000, GLOBEX)]))
+        self.assertEqual(answer.status, 202, answer.body)
+        zero, other = answer.json()["payments"]
+        self.assertEqual((zero["outcome"], zero["reason"]), (accounts.REJECTED, "AM01"), zero)
+        self.assertEqual(other["outcome"], accounts.ACCEPTED, other)
+        self.still_working(days=3)
+        status = {p["end_to_end_id"]: p["status"] for p in self.get("/_mock/payments").json()}
+        self.assertEqual(status["Z-1"], "rejected")
+        self.assertNotEqual(status["Z-2"], "rejected")
+
+
 class AFormatSwitchUnderAScheduledReturn(DoorCase):
     """Case f. The reason is stored on the payment when it books, not read
     from the account when the return goes out."""

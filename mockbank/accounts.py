@@ -602,6 +602,11 @@ def unmatchable(end_to_end_id: Optional[str], clearing_id: Optional[str],
     return None
 
 
+# ISO 20022's reason for a zero amount (#234). Only a pain.001 or pain.008: a
+# NACHA entry of zero is left as it was until there is a source for the rule.
+ZERO_AMOUNT = "the amount of this %s is zero, so there is nothing to move (AM01, ZeroAmount)"
+
+
 def return_reason(parameters: Dict[str, Any], account_format: str) -> str:
     """The reason a return-later payment comes back with, for this format."""
     default = NACHA_RETURN_REASON if account_format == "nacha" else RETURN_LATER["reason"]
@@ -895,6 +900,8 @@ def _payment_reason(conn, debtor, batch, payment, errors, available):
                 or unmatchable(payment.end_to_end_id, payment.creditor_clearing_id, "payment"))
         if text:
             return schema.STRUCTURAL, text
+    if payment.amount == 0 and not hasattr(payment, "transaction_code"):
+        return "AM01", ZERO_AMOUNT % "payment"
     if payment.currency != debtor["currency"]:
         return "AM03", ("the amount is in %s but the debtor account %s is held in %s"
                         % (payment.currency, debtor["iban"], debtor["currency"]))

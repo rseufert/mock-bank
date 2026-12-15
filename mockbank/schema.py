@@ -126,6 +126,7 @@ CODE_SETS = {
         "AC04": "ClosedAccountNumber: the account has been closed on the bank's books",
         "AC06": "BlockedAccount: the account is blocked",
         "AG01": "TransactionForbidden: the transaction is forbidden on this account type",
+        "AM01": "ZeroAmount: the specified amount is equal to zero",
         "AM02": "NotAllowedAmount: the amount exceeds the maximum authorised",
         "AM03": "NotAllowedCurrency: the currency is not allowed for this account",
         "AM04": "InsufficientFunds: the balance is insufficient to cover the amount",
