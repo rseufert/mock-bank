@@ -468,7 +468,10 @@ in order, as the clock passes the day's end - a day with no entries still gets
 one, because a real bank sends it and a client that only handles days with
 activity has a bug. The closing balance (`CLBD`) is the opening (`OPBD`) less
 the day's entries, to the cent, and the next statement opens where this one
-closed. Statement numbers never repeat, across restarts too. Under
+closed. Statement numbers never repeat, across restarts too, and a day that is
+closed stays closed: a mock started again on its `--db` goes on from where bank
+time had got to, if `--clock` or the real date is behind that, and says so as it
+starts. Under
 `statement-gap` the last entry of a statement is left off and the balances stay
 true, so the difference is exactly the missing payment - which is what a
 reconciliation has to notice. A balance changed by `PATCH` is a change no entry
@@ -856,7 +859,8 @@ should not have to find out which one you got by experiment. The clock never
 goes backwards — though `?to=` a date it has already reached today is a no-op
 rather than an error, so "advance to the settlement date" means what a test
 thinks it means when that date is today. `--clock YYYY-MM-DDTHH:MM` pins where it starts, and
-`POST /_mock/reset` puts it back there.
+`POST /_mock/reset` puts it back there. On a `--db` whose bank had got further it
+starts from where that left off, to the minute.
 
 **Which timestamps are bank time and which are real time.** A stamp that records
 a moment the bank clock *decided* is on the bank clock; a stamp that records when
@@ -992,7 +996,7 @@ Every flag `mock-bank --help` lists:
 | `--db` | `:memory:` | SQLite file, or `:memory:` for a throwaway bank that forgets everything on exit. |
 | `--timezone` | `UTC` | Bank time's zone, an IANA name such as `Europe/Amsterdam`. It needs `zoneinfo` (Python 3.9+) *and* an IANA database, which Windows does not ship — `pip install tzdata` provides one, and mock-bank will not depend on it because it takes no dependencies. Without both, a named zone is refused at startup rather than silently treated as `UTC`: a settlement date an hour out is the kind of lie this mock exists not to tell. |
 | `--cutoff` | `15:00` | The hour the bank stops taking today's payments for today. At the cutoff exactly it is already too late. |
-| `--clock` | now | Start bank time at `YYYY-MM-DDTHH:MM` instead of now, for a run whose settlement dates are reproducible. `POST /_mock/reset` returns here. |
+| `--clock` | now | Start bank time at `YYYY-MM-DDTHH:MM` instead of now, for a run whose settlement dates are reproducible. `POST /_mock/reset` returns here. A `--db` that had got further goes on from there. |
 | `--allow-duplicates` | off | Accept a file whose `MsgId` the bank has already received. Off, it is rejected with `DUPL`, as a real bank does. |
 | `--status-delay-ms` | `0` | How long after a file arrives its `pain.002` is due. `0` so a test sees it at once; a real bank takes a few minutes. |
 | `--keep-requests` | `5000` | Keep the newest N rows of the request log, so a mock left running for weeks stays bounded. `0` keeps every row. Trimmed at startup, after each `POST /_mock/advance`, and every few hundred requests — so the table sits *near* N rather than exactly at it, and can exceed it briefly between trims. |

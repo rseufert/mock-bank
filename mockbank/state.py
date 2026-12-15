@@ -5,6 +5,7 @@ JSON, and the drop directory calls it with the bytes of a file.
 """
 from __future__ import annotations
 
+import datetime
 import sys
 import threading
 from typing import TYPE_CHECKING, Any, Dict
@@ -34,6 +35,12 @@ class State:
         self.clock = clock_module.Clock(
             zone=config.timezone, cutoff=config.cutoff, start=config.clock,
             holidays=self._holidays)
+        # Not behind where this file's bank had got to: its closed days stay
+        # closed (#232). The moment it went on from, or None if it started
+        # where it was told to.
+        reached = db.bank_time(self.conn, self.clock.zone)
+        self.resumed = reached if reached and self.clock.resume(reached) else None
+        self._keep_time(self.clock.now())
         # As the clock moves, book what came due and release what is due.
         # release_due is idempotent over "due and not yet done", so a hook
         # that failed half-way is finished by the next advance.
@@ -87,7 +94,17 @@ class State:
         if days:
             outbox.issue_statements(self.conn, self.clock, days,
                                     moment.replace(microsecond=0))
+        if moment - self.kept >= datetime.timedelta(minutes=1):
+            self._keep_time(moment)
         self.statements_to = moment
+
+    def _keep_time(self, moment) -> None:
+        """Write down how far bank time has got. Once a minute of it and not each
+        time anybody asks, so that a mock that is polled is not a mock that
+        writes."""
+        db.keep_bank_time(self.conn, moment)
+        self.conn.commit()
+        self.kept = moment
 
     def prune(self) -> Dict[str, int]:
         """Apply --keep-requests and --retention-days, keeping a running total.
@@ -144,6 +161,8 @@ class State:
             self.conn.commit()
             db.seed(self.conn)
             self.clock.reset()
+            self.resumed = None
+            self._keep_time(self.clock.now())
             self.statements_to = self.clock.now()
             self.pruned = {}
             if self.dropbox is not None:

@@ -737,6 +737,35 @@ def restart_sequences(conn: sqlite3.Connection, tables: Sequence[str]) -> None:
                  % ", ".join("?" * len(tables)), tuple(tables))
 
 
+# Where the bank's clock had got to, in the counter table: seconds since 1970.
+BANK_TIME = "bank-time"
+
+
+def keep_bank_time(conn: sqlite3.Connection, moment: datetime.datetime) -> None:
+    """Record that the bank's clock has got to `moment`, so that a restart on
+    this file does not go back behind it. The caller commits."""
+    conn.execute("INSERT OR REPLACE INTO counter (name, value) VALUES (?, ?)",
+                 (BANK_TIME, int(moment.timestamp())))
+
+
+def bank_time(conn: sqlite3.Connection,
+              zone: datetime.tzinfo) -> Optional[datetime.datetime]:
+    """Where the bank's clock had got to in this file, or None for a new one.
+
+    A file from before this was recorded still says which days it has closed,
+    by its statements: the bank is at least at the start of the day after.
+    """
+    reached = []
+    kept = one(conn, "SELECT value FROM counter WHERE name = ?", (BANK_TIME,))
+    if kept:
+        reached.append(datetime.datetime.fromtimestamp(kept["value"], zone))
+    closed = one(conn, "SELECT MAX(day) AS day FROM statement")["day"]
+    if closed:
+        day = datetime.datetime.strptime(closed, "%Y-%m-%d") + datetime.timedelta(days=1)
+        reached.append(day.replace(tzinfo=zone))
+    return max(reached) if reached else None
+
+
 def next_value(conn: sqlite3.Connection, name: str) -> int:
     """The next number in the sequence `name`, starting at 1. Never repeats,
     whatever is deleted elsewhere; the caller commits."""

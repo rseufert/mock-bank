@@ -181,6 +181,14 @@ def main(argv=None) -> int:
         print("mock-bank: cannot listen on %s:%d - %s"
               % (config.host, config.port, error), file=sys.stderr, flush=True)
         return 2
+    resumed = httpd.state.resumed
+    if resumed:
+        # Said under -q too: it is not where --clock, or the day, would have it.
+        print("mock-bank: bank time goes on from %s, where %s left it%s. It does "
+              "not go backwards; POST /_mock/reset starts a new bank"
+              % (resumed.strftime("%Y-%m-%dT%H:%M"), config.db_path,
+                 " and not from --clock %s" % config.clock if config.clock else ""),
+              file=sys.stderr, flush=True)
     if not args.quiet:
         print("mock-bank %s listening on http://%s:%d/  (db: %s, bank time: "
               "%s, cutoff %s)"

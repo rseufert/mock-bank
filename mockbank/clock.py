@@ -367,6 +367,19 @@ class Clock:
                       "days this advance passed through",
         }
 
+    def resume(self, reached: datetime.datetime) -> bool:
+        """Go on from `reached`, where the bank had got to, if it is ahead.
+
+        For a mock started again on its ``--db``. The clock does not go
+        backwards, and a restart is no exception: a day the bank has closed
+        stays closed (#232). Says whether it moved.
+        """
+        behind = reached - self.now()
+        if behind <= datetime.timedelta(0):
+            return False
+        self.offset += behind
+        return True
+
     def reset(self) -> None:
         """Back to the moment the mock started at, not back to real time.
 
