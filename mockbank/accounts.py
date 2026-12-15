@@ -588,12 +588,27 @@ def unmatchable(end_to_end_id: Optional[str], clearing_id: Optional[str],
     is the original receiving DFI identification, a field of digits: one like
     ``40-12-34`` was copied in as it was, and the bank's own validator refused
     the file it had written.
+
+    An ``EndToEndId`` that fits is still refused if it would not come back as
+    it was sent (#248). The writer folds what ASCII cannot hold, ``Müller-1``
+    to ``Muller-1`` and ``日-1`` to ``?-1``, and the reader strips the field's
+    padding, so a leading or trailing space is lost. Either way two ids could
+    come back as one.
     """
     if end_to_end_id and len(end_to_end_id) > NACHA_ID_WIDTH:
         return ("EndToEndId %r is %d characters; a NACHA return carries it as the "
                 "individual identification number, in %d, so if this %s came "
                 "back it could not be told from another that starts the same way"
                 % (end_to_end_id, len(end_to_end_id), NACHA_ID_WIDTH, what))
+    if end_to_end_id:
+        carried = nacha.writable(end_to_end_id).strip()
+        if carried != end_to_end_id:
+            return ("EndToEndId %r would come back in a NACHA return as %r: the "
+                    "individual identification number is printable ASCII, padded "
+                    "with spaces, so if this %s came back it could not be told "
+                    "from another that comes back the same. Send letters, digits "
+                    "and punctuation from ASCII, with no space at either end"
+                    % (end_to_end_id, carried, what))
     if clearing_id and not (clearing_id.isascii() and clearing_id.isdigit()):
         return ("the clearing system member id %r is not a number; a NACHA return "
                 "carries it as the original receiving DFI identification, which is "

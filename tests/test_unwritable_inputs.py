@@ -323,14 +323,29 @@ class WhatANachaReturnCopiesBack(DoorCase):
         self.assertEqual(self.decided("E4", "E-4", member="401234")["outcome"],
                          accounts.ACCEPTED)
 
+    def test_an_end_to_end_id_that_would_not_come_back_as_sent_is_rejected(self):
+        """#248: Müller-1 and Muller-1 both came back as Muller-1."""
+        for n, (e2e, carried) in enumerate((("Müller-1", "Muller-1"), ("日-1", "?-1"),
+                                            (" E-9", "E-9"), ("E-9 ", "E-9"))):
+            with self.subTest(e2e=e2e):
+                decided = self.decided("U%d" % n, e2e)
+                self.assertEqual((decided["outcome"], decided["reason"]),
+                                 (accounts.REJECTED, schema.STRUCTURAL), decided)
+                self.assertIn(repr(carried), decided["reason_text"])
+        for n, e2e in enumerate(("Muller-1", "A B/C.1~", "E-9")):
+            with self.subTest(e2e=e2e):
+                self.assertEqual(self.decided("V%d" % n, e2e)["outcome"], accounts.ACCEPTED)
+        self.still_working(days=6)
+
     def test_both_are_fine_on_an_iso20022_account(self):
         answer = self.patch("/_mock/accounts/ACME", body={
             "format": "iso20022", "currency": "EUR", "behaviour": "accept"})
         self.assertEqual(answer.status, 200, answer.body)
         answer = self.post("/payments", body=pain001(
-            "E5", [("INVOICE-2026-000123", 1000, GLOBEX)], member="40-12-34"))
-        [decided] = answer.json()["payments"]
-        self.assertEqual(decided["outcome"], accounts.ACCEPTED, decided)
+            "E5", [("INVOICE-2026-000123", 1000, GLOBEX), ("Müller-1", 1000, GLOBEX)],
+            member="40-12-34"))
+        for decided in answer.json()["payments"]:
+            self.assertEqual(decided["outcome"], accounts.ACCEPTED, decided)
 
     def test_the_width_is_the_declarations(self):
         self.assertEqual(accounts.NACHA_ID_WIDTH, 15)
