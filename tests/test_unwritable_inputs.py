@@ -47,7 +47,7 @@ PINNED = "2026-10-01T09:00"
 WHEN = datetime.date(2026, 10, 1)
 
 
-def pain001(msg_id, payments, cdtr_acct=None, instr_id=None, ccy="EUR"):
+def pain001(msg_id, payments, cdtr_acct=None, instr_id=None, ccy="EUR", member=None):
     """A pain.001 with the one knob each case needs."""
     total = str(Decimal(sum(p[1] for p in payments)).scaleb(-2))
     transactions = []
@@ -55,10 +55,13 @@ def pain001(msg_id, payments, cdtr_acct=None, instr_id=None, ccy="EUR"):
         ids = {"EndToEndId": e2e}
         if instr_id:
             ids["InstrId"] = instr_id
-        transactions.append({"PmtId": ids,
-                             "Amt": {"InstdAmt": schema.Amount(minor, ccy)},
+        transaction = {"PmtId": ids,
+                       "Amt": {"InstdAmt": schema.Amount(minor, ccy)}}
+        if member:
+            transaction["CdtrAgt"] = {"FinInstnId": {"ClrSysMmbId": {"MmbId": member}}}
+        transactions.append(dict(transaction, **{
                              "Cdtr": {"Nm": "Creditor %s" % e2e},
-                             "CdtrAcct": cdtr_acct or {"Id": {"IBAN": creditor}}})
+                             "CdtrAcct": cdtr_acct or {"Id": {"IBAN": creditor}}}))
     return schema.serialize(PAIN001, {"CstmrCdtTrfInitn": {
         "GrpHdr": {"MsgId": msg_id,
                    "CreDtTm": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0),
@@ -282,6 +285,55 @@ class AnInstructionIdANachaReturnCannotCarry(DoorCase):
             accounts.NACHA_TRACE_WIDTH,
             next(f.width for f in nacha.RETURN_ADDENDA[1]
                  if f.name == "original entry trace number"))
+
+
+class WhatANachaReturnCopiesBack(DoorCase):
+    """#233: the EndToEndId and the clearing id, beside the InstrId of #218."""
+
+    def setUp(self):
+        super().setUp()
+        answer = self.patch("/_mock/accounts/ACME", body={
+            "format": "nacha", "currency": "USD", "behaviour": "return-later"})
+        self.assertEqual(answer.status, 200, answer.body)
+
+    def decided(self, msg_id, e2e, member=None):
+        answer = self.post("/payments", body=pain001(
+            msg_id, [(e2e, 1000, GLOBEX)], ccy="USD", member=member))
+        self.assertEqual(answer.status, 202, answer.body)
+        [decided] = answer.json()["payments"]
+        return decided
+
+    def test_an_end_to_end_id_over_fifteen_is_rejected_with_the_reason(self):
+        decided = self.decided("E1", "INVOICE-2026-000123")
+        self.assertEqual((decided["outcome"], decided["reason"]),
+                         (accounts.REJECTED, schema.STRUCTURAL), decided)
+        self.assertIn("individual identification number", decided["reason_text"])
+        self.still_working()
+
+    def test_fifteen_fits_and_comes_back_whole(self):
+        decided = self.decided("E2", "INVOICE-2026-01")
+        self.assertEqual(decided["outcome"], accounts.ACCEPTED, decided)
+        self.still_working(days=6)
+
+    def test_a_clearing_id_that_is_not_digits_is_rejected(self):
+        decided = self.decided("E3", "E-3", member="40-12-34")
+        self.assertEqual((decided["outcome"], decided["reason"]),
+                         (accounts.REJECTED, schema.STRUCTURAL), decided)
+        self.assertIn("40-12-34", decided["reason_text"])
+        self.assertEqual(self.decided("E4", "E-4", member="401234")["outcome"],
+                         accounts.ACCEPTED)
+
+    def test_both_are_fine_on_an_iso20022_account(self):
+        answer = self.patch("/_mock/accounts/ACME", body={
+            "format": "iso20022", "currency": "EUR", "behaviour": "accept"})
+        self.assertEqual(answer.status, 200, answer.body)
+        answer = self.post("/payments", body=pain001(
+            "E5", [("INVOICE-2026-000123", 1000, GLOBEX)], member="40-12-34"))
+        [decided] = answer.json()["payments"]
+        self.assertEqual(decided["outcome"], accounts.ACCEPTED, decided)
+
+    def test_the_width_is_the_declarations(self):
+        self.assertEqual(accounts.NACHA_ID_WIDTH, 15)
 
 
 class AFormatSwitchUnderAScheduledReturn(DoorCase):

@@ -129,7 +129,8 @@ def _reason(conn, creditor, batch, collection, errors, available, room):
         # The same refusal a payment gets, for the same reason (#218): this door
         # had neither half of it, so a long InstrId lost the account its whole
         # return file and one that was not digits made the file unreadable.
-        text = accounts.untraceable(collection.instruction_id, "collection")
+        text = (accounts.untraceable(collection.instruction_id, "collection")
+                or accounts.unmatchable(collection.end_to_end_id, None, "collection"))
         if text:
             return schema.STRUCTURAL, text
     if collection.currency != creditor["currency"]:

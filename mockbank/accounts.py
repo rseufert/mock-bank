@@ -531,6 +531,11 @@ RETURN_LATER = {"days": 3, "reason": "AC04", "end_to_end_id": None}
 NACHA_TRACE_WIDTH = next(field.width for field in nacha.RETURN_ADDENDA[1]
                          if field.name == "original entry trace number")
 
+# How much of an `EndToEndId` a NACHA return carries back: the entry's
+# individual identification number, read off the declaration too (#233).
+NACHA_ID_WIDTH = next(field.width for field in nacha.RECORDS["6"][1]
+                      if field.name == "individual identification number")
+
 # A NACHA account's return reason is an R code, and closed is the default, as
 # AC04 is for an ISO 20022 account (#54).
 NACHA_RETURN_REASON = "R02"
@@ -568,6 +573,32 @@ def untraceable(instruction_id: Optional[str], what: str) -> Optional[str]:
                 "bank could not write the return. Send digits, or no InstrId: the "
                 "return then carries the EndToEndId alone"
                 % (instruction_id, NACHA_TRACE_WIDTH, what))
+    return None
+
+
+def unmatchable(end_to_end_id: Optional[str], clearing_id: Optional[str],
+                what: str) -> Optional[str]:
+    """Why a NACHA return for this could not be matched or read, or None (#233).
+
+    The same reasoning as `untraceable`, for the two other things a return
+    copies from the original. The ``EndToEndId`` is the individual
+    identification number, 15 characters: a longer one was cut, so two
+    payments that differ only past the fifteenth character came back as one,
+    and a return with no trace number is matched on it alone. The clearing id
+    is the original receiving DFI identification, a field of digits: one like
+    ``40-12-34`` was copied in as it was, and the bank's own validator refused
+    the file it had written.
+    """
+    if end_to_end_id and len(end_to_end_id) > NACHA_ID_WIDTH:
+        return ("EndToEndId %r is %d characters; a NACHA return carries it as the "
+                "individual identification number, in %d, so if this %s came "
+                "back it could not be told from another that starts the same way"
+                % (end_to_end_id, len(end_to_end_id), NACHA_ID_WIDTH, what))
+    if clearing_id and not (clearing_id.isascii() and clearing_id.isdigit()):
+        return ("the clearing system member id %r is not a number; a NACHA return "
+                "carries it as the original receiving DFI identification, which is "
+                "digits, so if this %s came back the bank could not write the "
+                "return. Send the routing number as digits" % (clearing_id, what))
     return None
 
 
@@ -860,7 +891,8 @@ def _payment_reason(conn, debtor, batch, payment, errors, available):
         if _under(finding.path, payment.path):
             return finding.code, finding.text
     if debtor["format"] == "nacha":
-        text = untraceable(payment.instruction_id, "payment")
+        text = (untraceable(payment.instruction_id, "payment")
+                or unmatchable(payment.end_to_end_id, payment.creditor_clearing_id, "payment"))
         if text:
             return schema.STRUCTURAL, text
     if payment.currency != debtor["currency"]:
