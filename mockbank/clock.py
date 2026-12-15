@@ -336,6 +336,14 @@ class Clock:
         else:
             target = datetime.datetime.combine(to, datetime.time(0, 0),
                                                tzinfo=self.zone)
+            if (to - before.date()).days > MAX_ADVANCE_DAYS:
+                # Checked before the clock moves: a date near the end of the
+                # calendar moved it and then failed, and every read of the
+                # clock after that was a 500 until a reset (#231).
+                raise Invalid(
+                    "to=%s is more than %d days on from %s, the most one advance "
+                    "moves, as for days=N" % (to.isoformat(), MAX_ADVANCE_DAYS,
+                                              before.date().isoformat()))
             if to < before.date():
                 raise Invalid(
                     "the clock does not go backwards: it is %s and %s is behind "

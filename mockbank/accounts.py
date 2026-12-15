@@ -85,6 +85,11 @@ ACCOUNT_NUMBER_PATTERN = re.compile(r"^\d{1,17}$")
 TEXT_FIELDS = ("name", "iban", "bic", "currency", "behaviour", "format",
                "account_number")
 
+# What XML 1.0 cannot carry, and line breaks, which no field here should hold.
+# Every message for an account carries its name, so a name with one of these
+# made every one of them unreadable (#236); credits are checked the same way.
+UNWRITABLE = re.compile("[\x00-\x1f\x7f\ud800-\udfff\ufffe\uffff\u2028\u2029]")
+
 # 4 letters of institution, 2 of country, 2 of location, and an optional
 # 3-character branch: ISO 9362. The mock checks the shape, not whether the
 # institution exists - it has no registry and will not pretend to one. That is
@@ -127,6 +132,9 @@ def check(fields: Dict[str, Any]) -> Dict[str, Any]:
         if field in out and not isinstance(out[field], str):
             raise Invalid("%s has to be text, not %s (%r)"
                           % (field, type(out[field]).__name__, out[field]))
+        if field in out and UNWRITABLE.search(out[field]):
+            raise Invalid("%s holds a control character or line break, which the "
+                          "bank's XML cannot carry" % field)
 
     if "behaviour" in out and out["behaviour"] not in BEHAVIOURS:
         raise Invalid("unknown behaviour %r; the %d this mock has are: %s"

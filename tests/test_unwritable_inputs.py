@@ -126,6 +126,18 @@ class AnAccountNameTheMessagesCannotCarry(DoorCase):
         self.assertEqual(self.get("/_mock/accounts/ACME").json()["name"],
                          "ACME Corporation", "the name was changed anyway")
 
+    def test_a_control_character_or_half_a_character_is_refused(self):
+        """Every message for the account carried it, so none could be read (#236)."""
+        for name in ("Bad\x01Name", "A\ud800B", "Two\nLines", "Odd\u2028Break"):
+            for answer in (self.patch("/_mock/accounts/ACME", body={"name": name}),
+                           self.post("/_mock/accounts", body={
+                               "id": "NEW", "iban": "NL14MOCK0000000002", "name": name})):
+                self.assertEqual(answer.status, 400, answer.body)
+                self.assertIn("control character", answer.json()["error"])
+        self.assertEqual(self.get("/_mock/accounts/ACME").json()["name"], "ACME Corporation")
+        self.assertEqual(self.get("/_mock/accounts/NEW").status, 404)
+        self.still_working()
+
     def test_a_name_of_whitespace_is_refused_too(self):
         # `Nm is empty` is about the value being blank, not about its length.
         self.assertEqual(self.patch("/_mock/accounts/ACME",
